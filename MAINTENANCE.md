@@ -12,6 +12,11 @@
 - Tester la découverte depuis un nouveau processus, après copie dans
   `$HERMES_HOME/plugins/model-providers/`, sans `register_provider` manuel.
   Vérifier aussi la résolution depuis le pool et pas seulement une variable env.
+- Résoudre les secrets avec `agent.secret_scope.get_secret`, jamais directement
+  avec `os.environ` : Desktop multiplexe les profils et l'environnement du
+  processus ne contient que le profil de lancement. Une entrée de pool issue
+  d'une variable env peut ne contenir que `secret_fingerprint`, sans
+  `access_token` ; le fallback pool seul ne suffit donc pas.
 - Exécuter les tests dans un HOME synthétique avec un environnement minimal :
   changer HERMES_HOME dans un test après les imports ne couvre pas tous les
   caches/init de Hermes. Utiliser l’interpréteur de Hermes, pas un chemin `.venv`

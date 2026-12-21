@@ -82,9 +82,9 @@ def _store_catalog(key, models):
 
 
 def dedicated_key():
-    import os
+    from agent.secret_scope import get_secret
     from hermes_cli.auth import read_credential_pool
-    key = os.environ.get('MISTRAL_VIBE_API_KEY', '').strip()
+    key = (get_secret('MISTRAL_VIBE_API_KEY') or '').strip()
     if key:
         return key
     for row in read_credential_pool(SLUG):
