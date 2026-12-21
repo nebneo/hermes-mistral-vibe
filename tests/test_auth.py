@@ -6,6 +6,19 @@ import httpx
 import vibe_provider as vp
 
 class AuthTests(unittest.TestCase):
+    def test_dedicated_key_uses_profile_scope_instead_of_launch_env(self):
+        from agent import secret_scope
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {
+                'HERMES_HOME':home, 'MISTRAL_VIBE_API_KEY':'launch-profile-key'}):
+            multiplex_token = secret_scope.set_multiplex_context(True)
+            scope_token = secret_scope.set_secret_scope(
+                {'MISTRAL_VIBE_API_KEY':'routed-profile-key'}, profile_home=home)
+            try:
+                self.assertEqual(vp.dedicated_key(), 'routed-profile-key')
+            finally:
+                secret_scope.reset_secret_scope(scope_token)
+                secret_scope.reset_multiplex_context(multiplex_token)
+
     def test_mocked_login_rejects_unsafe_urls_without_opening_browser(self):
         for field, value in [('sign_in_url','https://evil.invalid/login'),
                              ('poll_url','https://console.mistral.ai@evil.invalid/poll'),
