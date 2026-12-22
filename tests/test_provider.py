@@ -195,7 +195,8 @@ class ProviderTests(unittest.TestCase):
                 agent=SimpleNamespace(base_url=BASE,
                     _create_request_openai_client=lambda **kw: client,
                     _touch_activity=lambda *a: None),
-                clients=SimpleNamespace(set_client=lambda c: c), last_chunk_time={})
+                clients=SimpleNamespace(set_client=lambda c: c), last_chunk_time={},
+                _check_retry_dispatch_allowed=lambda *a, **kw: None)
             chunks = list(_iter_provider_stream_chunks(_StreamingCall._open_chat_stream(wrapper,
                 dict(model=MODEL, messages=messages, tools=tools, stream=True))))
             self.assertEqual(requests[0]['stream_options'], {'include_usage':True})

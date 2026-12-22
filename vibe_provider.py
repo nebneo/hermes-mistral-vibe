@@ -12,6 +12,11 @@ CONSOLE = 'https://console.mistral.ai'
 _CATALOG_TTL = 3600
 _catalog_cache = {}
 
+# W3C trace-context propagation headers Hermes' Relay pipeline stamps on every
+# provider request. Inert for auth and routing, so the request guard lets them
+# through; any other header still fails closed.
+_TRACE_HEADERS = frozenset({'traceparent', 'tracestate', 'baggage'})
+
 # Reasoning vocabularies live-verified on the relay (2026-10-03): the top-level
 # ``reasoning_effort`` field is validated per model — HTTP 400 code 3051 lists
 # the supported set. GLM-5.3/5/latest accept low/high/max ('medium' 400s);
@@ -190,28 +195,39 @@ def auth_handler(action, args):
     return False
 
 
-class GuardedClient:
-    """Validation is deferred: Hermes swallows create_client hook exceptions."""
-    # Preserve this guard instead of rebuilding an unguarded AsyncOpenAI client.
-    HERMES_SKIP_ASYNC_WRAP = True
+class _ProviderCall:
+    """One provider call Hermes may consume either way.
 
-    def __init__(self, **kwargs):
-        from types import SimpleNamespace
-        self.kwargs = kwargs
-        self.chat = SimpleNamespace(completions=self)
+    The Relay stream factory runs ``create`` on the event loop and expects a
+    synchronous iterable back (``iter(stream)``); the auxiliary async path awaits
+    the same call. Off-loop callers keep the eager behaviour: the request is sent
+    and any guard error raised inside ``create``.
+    """
 
-    def create(self, **kwargs):
+    def __init__(self, client, kwargs, *, deferred):
+        import threading
+        self._client, self._kwargs = client, kwargs
+        self._result = None
+        self._lock = threading.Lock()
+        if not deferred:
+            self._result = client._create(**kwargs)
+
+    def _resolve(self):
+        with self._lock:
+            if self._result is None:
+                self._result = self._client._create(**self._kwargs)
+            return self._result
+
+    def __iter__(self):
+        return iter(self._resolve())
+
+    def __await__(self):
+        return self._await().__await__()
+
+    async def _await(self):
         import asyncio
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return self._create(**kwargs)
-        return self._async_create(**kwargs)
-
-    async def _async_create(self, **kwargs):
-        import asyncio
-        result = await asyncio.to_thread(self._create, **kwargs)
-        if not kwargs.get('stream'):
+        result = await asyncio.to_thread(self._resolve)
+        if not self._kwargs.get('stream'):
             return result
         async def chunks():
             sentinel = object()
@@ -226,6 +242,36 @@ class GuardedClient:
                 await asyncio.to_thread(result.close)
         return chunks()
 
+    def __getattr__(self, name):
+        # Relay reads ``response``/``close`` off the stream; forward to the real one.
+        if name.startswith('_'):
+            raise AttributeError(name)
+        return getattr(self._resolve(), name)
+
+
+class GuardedClient:
+    """Validation is deferred: Hermes swallows create_client hook exceptions."""
+    # Preserve this guard instead of rebuilding an unguarded AsyncOpenAI client.
+    HERMES_SKIP_ASYNC_WRAP = True
+
+    def __init__(self, **kwargs):
+        from types import SimpleNamespace
+        self.kwargs = kwargs
+        # Hermes' fallback binder reads ``client.base_url`` to decide the api_mode
+        # and to stamp the swapped route (agent/route_binding.py). Real AsyncOpenAI
+        # clients expose it; a guard without it makes every mistral-vibe fallback
+        # die with "'GuardedClient' object has no attribute 'base_url'".
+        self.base_url = kwargs.get('base_url') or BASE
+        self.chat = SimpleNamespace(completions=self)
+
+    def create(self, **kwargs):
+        import asyncio
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return _ProviderCall(self, kwargs, deferred=False)
+        return _ProviderCall(self, kwargs, deferred=True)
+
     def _create(self, **kwargs):
         import httpx
         from openai import OpenAI
@@ -237,9 +283,15 @@ class GuardedClient:
             kwargs.pop('extra_body', None)
             if 'response_format' in body:
                 kwargs.setdefault('response_format', body['response_format'])
+        # Hermes' Relay pipeline stamps W3C trace-context headers on every provider
+        # request. They carry no auth or routing, so they pass the guard; every other
+        # header still fails closed.
+        unsafe_headers = sorted(str(name) for name in (kwargs.get('extra_headers') or {})
+                                if str(name).lower() not in _TRACE_HEADERS)
         if (str(self.kwargs.get('base_url') or BASE).rstrip('/') != BASE
-                or any(kwargs.get(k) for k in ('extra_headers', 'extra_body', 'extra_query'))):
-            raise RuntimeError('Provider restricted to its fixed origin and request headers')
+                or unsafe_headers or kwargs.get('extra_body') or kwargs.get('extra_query')):
+            raise RuntimeError('Provider restricted to its fixed origin and request headers'
+                               + (f' (rejected: {unsafe_headers})' if unsafe_headers else ''))
         key = dedicated_key()
         if not key:
             raise RuntimeError('Missing dedicated MISTRAL_VIBE_API_KEY; run hermes auth add mistral-vibe')
