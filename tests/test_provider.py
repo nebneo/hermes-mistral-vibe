@@ -192,7 +192,10 @@ class ProviderTests(unittest.TestCase):
                 {'type':'object', 'properties': {'text': {'type':'string'}}}}}]
             from agent.chat_completion_helpers import _StreamingCall, _iter_provider_stream_chunks
             wrapper = SimpleNamespace(
-                agent=SimpleNamespace(base_url=BASE,
+                _request_cancelled={'value': False},
+                _check_retry_dispatch_allowed=lambda stream_attempt_id=None: None,
+                agent=SimpleNamespace(base_url=BASE, provider=profile.name, model=MODEL,
+                    _interrupt_requested=False, _stream_options_unsupported=False,
                     _create_request_openai_client=lambda **kw: client,
                     _touch_activity=lambda *a: None),
                 clients=SimpleNamespace(set_client=lambda c: c), last_chunk_time={})
