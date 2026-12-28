@@ -344,6 +344,40 @@ profile = VibeProfile(
     description='Unofficial community plugin; subscription coverage not guaranteed',
     auth_type='api_key', auth_handler=auth_handler, env_vars=('MISTRAL_VIBE_API_KEY',),
     base_url=BASE, fallback_models=(MODEL,), default_aux_model=MODEL,
+    # Exact API IDs cross-checked against Mistral's public docs and the live
+    # account catalog on 2026-12-28. Deliberately excludes provider-specific
+    # aliases and undocumented Vibe CLI endpoints: Hermes treats this mapping
+    # as authoritative, so a model-name prefix match would over-declare vision.
+    # Keep in sync with docs/mistral-vision-models.md when Mistral adds IDs.
+    # This covers ordinary Chat Completions IDs, not the separate Vibe CLI
+    # fallback endpoint; the latter remains fail-closed until its own contract
+    # is documented and live-tested.
+    model_capabilities={
+        model: {'supports_vision': True}
+        for model in (
+            'deepseek-v4-1-flash-1017',
+            'magistral-medium-latest',
+            'ministral-14b-2512',
+            'ministral-14b-latest',
+            'ministral-3b-2512',
+            'ministral-3b-latest',
+            'ministral-8b-2512',
+            'ministral-8b-latest',
+            'mistral-5-flash',
+            'mistral-5-0-flash',
+            'mistral-5-nano',
+            'mistral-5-0-nano',
+            'mistral-large-2512',
+            'mistral-large-4',
+            'mistral-large-4-0',
+            'mistral-large-latest',
+            'mistral-medium-3-5',
+            'mistral-medium-latest',
+            'mistral-small-2603',
+            'mistral-small-latest',
+            'zai-glm-5-3-flash',
+        )
+    },
     supports_health_check=False, supports_model_listing=True,
     default_headers={'User-Agent': UA},
 )

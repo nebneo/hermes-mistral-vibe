@@ -62,6 +62,11 @@ Les sections suivantes détaillent chaque étape et les options.
 - alternative manuelle `MISTRAL_VIBE_API_KEY` ;
 - découverte en lecture seule via `https://api.mistral.ai/v1/models` ;
 - filtrage strict sur `capabilities.completion_chat: true` ;
+- entrée d’images natives pour les **ID de modèles Chat Completions explicitement
+  vérifiés** dans `model_capabilities` ; les autres ID conservent le chemin `text`
+  de Hermes (fail-closed). La liste exacte, ses sources et ses exclusions sont
+  documentées dans [`docs/mistral-vision-models.md`](docs/mistral-vision-models.md).
+  L’endpoint Vibe CLI de secours n’est pas inclus sans contrat d’image vérifié ;
 - modèle de secours `mistral-vibe-cli-latest` ;
 - **effort de raisonnement (reasoning effort)** : le champ `reasoning_effort`
   top-level du relay est émis pour les modèles vérifiés
